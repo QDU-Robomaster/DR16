@@ -188,7 +188,7 @@ class DR16
   DR16(LibXR::UART& uart, CMD& cmd,
        const Param& param = {.task_stack_depth_uart = 2048,
                              .thread_priority_uart = LibXR::Thread::Priority::HIGH})
-      : cmd_(&cmd), uart_(std::addressof(uart)), sem_(0), op_(sem_, 4)
+      : cmd_(&cmd), uart_(std::addressof(uart)), sem_(0), op_(sem_, 20)
   {
     uart_->SetConfig({100000, LibXR::UART::Parity::EVEN, 8, 1});
     /* 创建UART线程 */
@@ -207,10 +207,11 @@ class DR16
   LibXR::Event& GetEvent() { return dr16_event_; }
 
   /**
-   * @brief 接收线程函数：每 5 ms 读取并解析一帧 DBUS 数据，超过 100 ms 无有效帧时
-   *        判定为离线。
-   *        Receive thread function that reads and parses one DBUS frame every 5 ms and
-   *        treats DR16 as offline when no valid frame arrives for more than 100 ms.
+   * @brief 接收线程函数：阻塞读取并解析 DBUS 帧（失步时单字节滑动窗口重同步），超过
+   *        100 ms 无有效帧时判定为离线。
+   *        Receive thread function that reads and parses DBUS frames (sliding by 1 byte on
+   *        parse mismatch) and treats DR16 as offline when no valid frame arrives for more
+   *        than 100 ms.
    *
    * @param dr16 DR16 实例指针。
    *             Pointer to the DR16 instance.
@@ -221,24 +222,29 @@ class DR16
     uint8_t rx_buffer[RX_BUFFER_SIZE] = {0};
     CMD::Data rc_data;
 
-    auto last_time = LibXR::Timebase::GetMilliseconds();
+    auto next_read = LibXR::RawData{rx_buffer, RX_BUFFER_SIZE};
     while (1)
     {
-      if (dr16->uart_->Read({rx_buffer, RX_BUFFER_SIZE}, dr16->op_) ==
-          LibXR::ErrorCode::OK)
+      if (dr16->uart_->Read(next_read, dr16->op_) == LibXR::ErrorCode::OK)
       {
         if (dr16->ParseRC(rx_buffer, rc_data) == LibXR::ErrorCode::OK)
         {
           dr16->last_time_ = LibXR::Timebase::GetMilliseconds();
           dr16->cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_DR16, rc_data);
+          next_read = LibXR::RawData{rx_buffer, RX_BUFFER_SIZE};
         }
         else
         {
-          LibXR::Memory::FastSet(rx_buffer, 0, RX_BUFFER_SIZE);
+          std::memmove(rx_buffer, rx_buffer + 1, RX_BUFFER_SIZE - 1);
+          next_read = LibXR::RawData{&rx_buffer[RX_BUFFER_SIZE - 1], 1};
         }
       }
+      else
+      {
+        LibXR::Memory::FastSet(rx_buffer, 0, RX_BUFFER_SIZE);
+        next_read = LibXR::RawData{rx_buffer, RX_BUFFER_SIZE};
+      }
       dr16->CheckoutOffline();
-      LibXR::Thread::SleepUntil(last_time, 5);
     }
   }
 
