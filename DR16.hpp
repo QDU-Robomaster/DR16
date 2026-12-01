@@ -371,7 +371,7 @@ class DR16
     output_data.gimbal.yaw =
         -2 * (static_cast<float>(curr_rc.ch_r_x) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
     output_data.gimbal.pit =
-        2 * (static_cast<float>(curr_rc.ch_r_y) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
+        -2 * (static_cast<float>(curr_rc.ch_r_y) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
 
     if (curr_rc.key & RawValue(Key::KEY_A))
     {
@@ -392,7 +392,7 @@ class DR16
 
     output_data.chassis.self_define = CMD::ChasStat::NONE;
 
-    output_data.gimbal.pit += static_cast<float>(curr_rc.y) * MOUSE_SCALER;
+    output_data.gimbal.pit += -static_cast<float>(curr_rc.y) * MOUSE_SCALER;
     output_data.gimbal.yaw += -static_cast<float>(curr_rc.x) * MOUSE_SCALER;
 
     if (curr_rc.key & RawValue(Key::KEY_SHIFT) or curr_rc.res == DR16_CH_VALUE_MAX)
