@@ -9,7 +9,7 @@ DR16 遥控接收机解析模块：从 UART 接收 DBUS 数据并转换为 CMD �
 转换到 `CMD::Data` 的映射如下：
 
 - 底盘：`x` 为左摇杆 X，`y` 为左摇杆 Y，`z` 为右摇杆 X 取反，均归一化到 [-1, 1]；键盘 A / D 在 `x` 上减 / 加 1，S / W 在 `y` 上减 / 加 1；结果限幅到 [-1, 1]。
-- 云台：`yaw` 为右摇杆 X 取反再减去鼠标 X × 20/32768，`pit` 为右摇杆 Y 加上鼠标 Y × 20/32768。
+- 云台：`yaw` 为右摇杆 X 取反再减去鼠标 X × 20/32768，`pit` 为右摇杆 Y 取反再减去鼠标 Y × 20/32768（FLU 俯仰，抬头为负）。
 - 底盘模式：Shift 按下或拨轮（`res`）为最大值 1684 时为 `BOOST`；C 按下或拨轮为最小值 364 时为 `STRETCH`，`STRETCH` 优先。
 - 开火：拨轮为最小值 364 或鼠标左键按下。
 
@@ -24,7 +24,7 @@ Upon construction, DR16 configures the UART to 100000 bit/s, even parity, 8 data
 The mapping to `CMD::Data` is:
 
 - Chassis: `x` is the left stick X, `y` is the left stick Y and `z` is the negated right stick X, all normalized to [-1, 1]; keyboard A / D subtract / add 1 on `x` and S / W subtract / add 1 on `y`; the results are clamped to [-1, 1].
-- Gimbal: `yaw` is the negated right stick X minus the mouse X × 20/32768, and `pit` is the right stick Y plus the mouse Y × 20/32768.
+- Gimbal: `yaw` is the negated right stick X minus the mouse X × 20/32768, and `pit` is the negated right stick Y minus the mouse Y × 20/32768 (FLU pitch, nose-up negative).
 - Chassis mode: `BOOST` when Shift is pressed or the wheel (`res`) is at its maximum 1684; `STRETCH` when C is pressed or the wheel is at its minimum 364, with `STRETCH` taking priority.
 - Fire: the wheel is at its minimum 364 or the left mouse button is pressed.
 
