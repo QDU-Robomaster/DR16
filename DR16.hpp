@@ -80,6 +80,18 @@ class DR16
   };
 
   /**
+   * @brief 小拨轮三段位置事件 ID（编号接在所有按键与组合键之后）。
+   *        Thumbwheel 3-zone event IDs (numbered after all keys and modifier combos).
+   */
+  enum class WheelPos : uint8_t
+  {
+    DR16_WHEEL_MID =
+        static_cast<uint8_t>(Key::KEY_NUM) * 4U,  ///< 拨轮居中 Wheel centered
+    DR16_WHEEL_MIN,  ///< 拨轮打到小值端（364 侧）Wheel pushed to MIN side
+    DR16_WHEEL_MAX,  ///< 拨轮打到大值端（1684 侧）Wheel pushed to MAX side
+  };
+
+  /**
    * @brief 计算 Shift 组合键的事件 ID。
    *        Compute the event ID of a key pressed together with Shift.
    *
@@ -170,7 +182,6 @@ class DR16
                                                    ///< Receive thread stack depth
     LibXR::Thread::Priority thread_priority_uart;  ///< 接收线程优先级
                                                    ///< Receive thread priority
-    bool wheel_fire_mode = false;  ///< 小拨轮发射分流模式（false 保留 QDU 默认行为）
   };
 
   /**
@@ -188,13 +199,8 @@ class DR16
    */
   DR16(LibXR::UART& uart, CMD& cmd,
        const Param& param = {.task_stack_depth_uart = 2048,
-                             .thread_priority_uart = LibXR::Thread::Priority::HIGH,
-                             .wheel_fire_mode = false})
-      : cmd_(&cmd),
-        wheel_fire_mode_(param.wheel_fire_mode),
-        uart_(std::addressof(uart)),
-        sem_(0),
-        op_(sem_, 20)
+                             .thread_priority_uart = LibXR::Thread::Priority::HIGH})
+      : cmd_(&cmd), uart_(std::addressof(uart)), sem_(0), op_(sem_, 20)
   {
     uart_->SetConfig({100000, LibXR::UART::Parity::EVEN, 8, 1});
     /* 创建UART线程 */
@@ -368,6 +374,13 @@ class DR16
       this->dr16_event_.Active(static_cast<uint32_t>(Key::KEY_R_RELEASE));
     }
 
+    const WheelPos prev_wheel = wheel_pos_;
+    UpdateWheelPos(curr_rc.res);
+    if (wheel_pos_ != prev_wheel)
+    {
+      this->dr16_event_.Active(static_cast<uint32_t>(wheel_pos_));
+    }
+
     output_data.chassis.x =
         2 * (static_cast<float>(curr_rc.ch_l_x) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
     output_data.chassis.y =
@@ -402,52 +415,17 @@ class DR16
     output_data.gimbal.pit += -static_cast<float>(curr_rc.y) * MOUSE_SCALER;
     output_data.gimbal.yaw += -static_cast<float>(curr_rc.x) * MOUSE_SCALER;
 
-    UpdateWheelState(curr_rc.res);
-
-    if (wheel_fire_mode_)
+    if (curr_rc.key & RawValue(Key::KEY_SHIFT))
     {
-      if (curr_rc.key & RawValue(Key::KEY_SHIFT))
-      {
-        output_data.chassis.self_define = CMD::ChasStat::BOOST;
-      }
-
-      if (curr_rc.key & RawValue(Key::KEY_C))
-      {
-        output_data.chassis.self_define = CMD::ChasStat::STRETCH;
-      }
-
-      if (wheel_state_ == WheelState::MIN)
-      {
-        output_data.launcher.fire_mode = CMD::FireMode::MANUAL;
-        output_data.launcher.isfire = true;
-      }
-      else if (wheel_state_ == WheelState::MAX)
-      {
-        output_data.launcher.fire_mode = CMD::FireMode::AI;
-        output_data.launcher.isfire = false;
-      }
-      else
-      {
-        output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
-        output_data.launcher.isfire = (curr_rc.press_l == 1);
-      }
+      output_data.chassis.self_define = CMD::ChasStat::BOOST;
     }
-    else
+
+    if (curr_rc.key & RawValue(Key::KEY_C))
     {
-      if ((curr_rc.key & RawValue(Key::KEY_SHIFT)) || (wheel_state_ == WheelState::MAX))
-      {
-        output_data.chassis.self_define = CMD::ChasStat::BOOST;
-      }
-
-      if ((curr_rc.key & RawValue(Key::KEY_C)) || (wheel_state_ == WheelState::MIN))
-      {
-        output_data.chassis.self_define = CMD::ChasStat::STRETCH;
-      }
-
-      output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
-      output_data.launcher.isfire =
-          (wheel_state_ == WheelState::MIN) || (curr_rc.press_l == 1);
+      output_data.chassis.self_define = CMD::ChasStat::STRETCH;
     }
+
+    output_data.launcher.isfire = (curr_rc.press_l == 1);
 
     output_data.chassis.x = std::clamp(output_data.chassis.x, -1.0f, 1.0f);
     output_data.chassis.y = std::clamp(output_data.chassis.y, -1.0f, 1.0f);
@@ -478,8 +456,11 @@ class DR16
     cmd_data_.gimbal.pit = 0;
 
     cmd_data_.launcher.isfire = false;
-    cmd_data_.launcher.fire_mode = CMD::FireMode::DEFAULT;
-    wheel_state_ = WheelState::CENTER;
+    if (wheel_pos_ != WheelPos::DR16_WHEEL_MID)
+    {
+      wheel_pos_ = WheelPos::DR16_WHEEL_MID;
+      this->dr16_event_.Active(static_cast<uint32_t>(WheelPos::DR16_WHEEL_MID));
+    }
 
     cmd_data_.chassis_online = false;
     cmd_data_.gimbal_online = false;
@@ -537,60 +518,52 @@ class DR16
 #endif
 
  private:
-  /// 小拨轮三段施密特触发状态（75% 行程进入，约 5% 回滞退出）
-  enum class WheelState : uint8_t
-  {
-    CENTER = 0,  ///< 居中区 / Centered
-    MIN = 1,     ///< MIN(364 侧) 区间 / MIN side
-    MAX = 2,     ///< MAX(1684 侧) 区间 / MAX side
-  };
-
+  /// 小拨轮三段施密特触发更新（75% 行程进入，约 5% 回滞退出）
   static constexpr uint16_t WHEEL_MIN_ENTER = 529U;   ///< 1024 - 0.75 * 660
   static constexpr uint16_t WHEEL_MIN_EXIT = 562U;    ///< +33 (5%) hysteresis
   static constexpr uint16_t WHEEL_MAX_ENTER = 1519U;  ///< 1024 + 0.75 * 660
   static constexpr uint16_t WHEEL_MAX_EXIT = 1486U;   ///< -33 (5%) hysteresis
 
-  void UpdateWheelState(uint16_t res)
+  void UpdateWheelPos(uint16_t res)
   {
-    switch (wheel_state_)
+    switch (wheel_pos_)
     {
-      case WheelState::MIN:
+      case WheelPos::DR16_WHEEL_MIN:
         if (res >= WHEEL_MAX_ENTER)
         {
-          wheel_state_ = WheelState::MAX;
+          wheel_pos_ = WheelPos::DR16_WHEEL_MAX;
         }
         else if (res >= WHEEL_MIN_EXIT)
         {
-          wheel_state_ = WheelState::CENTER;
+          wheel_pos_ = WheelPos::DR16_WHEEL_MID;
         }
         break;
-      case WheelState::MAX:
+      case WheelPos::DR16_WHEEL_MAX:
         if (res <= WHEEL_MIN_ENTER)
         {
-          wheel_state_ = WheelState::MIN;
+          wheel_pos_ = WheelPos::DR16_WHEEL_MIN;
         }
         else if (res <= WHEEL_MAX_EXIT)
         {
-          wheel_state_ = WheelState::CENTER;
+          wheel_pos_ = WheelPos::DR16_WHEEL_MID;
         }
         break;
-      case WheelState::CENTER:
+      case WheelPos::DR16_WHEEL_MID:
       default:
         if (res <= WHEEL_MIN_ENTER)
         {
-          wheel_state_ = WheelState::MIN;
+          wheel_pos_ = WheelPos::DR16_WHEEL_MIN;
         }
         else if (res >= WHEEL_MAX_ENTER)
         {
-          wheel_state_ = WheelState::MAX;
+          wheel_pos_ = WheelPos::DR16_WHEEL_MAX;
         }
         break;
     }
   }
 
   CMD* cmd_; /* CMD模块指针 */
-  bool wheel_fire_mode_ = false;
-  WheelState wheel_state_ = WheelState::CENTER;
+  WheelPos wheel_pos_ = WheelPos::DR16_WHEEL_MID;
 
   Data last_data_{};     /* 上一帧数据 */
   CMD::Data cmd_data_{}; /* 命令数据 */
