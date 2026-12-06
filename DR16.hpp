@@ -456,16 +456,17 @@ class DR16
     cmd_data_.gimbal.pit = 0;
 
     cmd_data_.launcher.isfire = false;
-    if (wheel_pos_ != WheelPos::DR16_WHEEL_MID)
-    {
-      wheel_pos_ = WheelPos::DR16_WHEEL_MID;
-      this->dr16_event_.Active(static_cast<uint32_t>(WheelPos::DR16_WHEEL_MID));
-    }
 
     cmd_data_.chassis_online = false;
     cmd_data_.gimbal_online = false;
 
     cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_DR16, cmd_data_);
+
+    if (wheel_pos_ != WheelPos::DR16_WHEEL_MID)
+    {
+      wheel_pos_ = WheelPos::DR16_WHEEL_MID;
+      this->dr16_event_.Active(static_cast<uint32_t>(WheelPos::DR16_WHEEL_MID));
+    }
   }
 
 #ifdef LIBXR_DEBUG_BUILD
