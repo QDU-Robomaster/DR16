@@ -170,6 +170,7 @@ class DR16
                                                    ///< Receive thread stack depth
     LibXR::Thread::Priority thread_priority_uart;  ///< 接收线程优先级
                                                    ///< Receive thread priority
+    bool wheel_fire_mode = false;  ///< 小拨轮发射分流模式（false 保留 QDU 默认行为）
   };
 
   /**
@@ -187,8 +188,13 @@ class DR16
    */
   DR16(LibXR::UART& uart, CMD& cmd,
        const Param& param = {.task_stack_depth_uart = 2048,
-                             .thread_priority_uart = LibXR::Thread::Priority::HIGH})
-      : cmd_(&cmd), uart_(std::addressof(uart)), sem_(0), op_(sem_, 20)
+                             .thread_priority_uart = LibXR::Thread::Priority::HIGH,
+                             .wheel_fire_mode = false})
+      : cmd_(&cmd),
+        wheel_fire_mode_(param.wheel_fire_mode),
+        uart_(std::addressof(uart)),
+        sem_(0),
+        op_(sem_, 20)
   {
     uart_->SetConfig({100000, LibXR::UART::Parity::EVEN, 8, 1});
     /* 创建UART线程 */
@@ -396,41 +402,56 @@ class DR16
     output_data.gimbal.pit += -static_cast<float>(curr_rc.y) * MOUSE_SCALER;
     output_data.gimbal.yaw += -static_cast<float>(curr_rc.x) * MOUSE_SCALER;
 
-    if (curr_rc.key & RawValue(Key::KEY_SHIFT))
-    {
-      output_data.chassis.self_define = CMD::ChasStat::BOOST;
-    }
+    UpdateWheelState(curr_rc.res);
 
-    if (curr_rc.key & RawValue(Key::KEY_C))
+    if (wheel_fire_mode_)
     {
-      output_data.chassis.self_define = CMD::ChasStat::STRETCH;
+      if (curr_rc.key & RawValue(Key::KEY_SHIFT))
+      {
+        output_data.chassis.self_define = CMD::ChasStat::BOOST;
+      }
+
+      if (curr_rc.key & RawValue(Key::KEY_C))
+      {
+        output_data.chassis.self_define = CMD::ChasStat::STRETCH;
+      }
+
+      if (wheel_state_ == WheelState::MIN)
+      {
+        output_data.launcher.fire_mode = CMD::FireMode::MANUAL;
+        output_data.launcher.isfire = true;
+      }
+      else if (wheel_state_ == WheelState::MAX)
+      {
+        output_data.launcher.fire_mode = CMD::FireMode::AI;
+        output_data.launcher.isfire = false;
+      }
+      else
+      {
+        output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
+        output_data.launcher.isfire = (curr_rc.press_l == 1);
+      }
+    }
+    else
+    {
+      if ((curr_rc.key & RawValue(Key::KEY_SHIFT)) || (wheel_state_ == WheelState::MAX))
+      {
+        output_data.chassis.self_define = CMD::ChasStat::BOOST;
+      }
+
+      if ((curr_rc.key & RawValue(Key::KEY_C)) || (wheel_state_ == WheelState::MIN))
+      {
+        output_data.chassis.self_define = CMD::ChasStat::STRETCH;
+      }
+
+      output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
+      output_data.launcher.isfire =
+          (wheel_state_ == WheelState::MIN) || (curr_rc.press_l == 1);
     }
 
     output_data.chassis.x = std::clamp(output_data.chassis.x, -1.0f, 1.0f);
     output_data.chassis.y = std::clamp(output_data.chassis.y, -1.0f, 1.0f);
     output_data.chassis.z = std::clamp(output_data.chassis.z, -1.0f, 1.0f);
-
-    UpdateWheelState(curr_rc.res);
-    if (wheel_state_ == WheelState::MANUAL)
-    {
-      output_data.launcher.fire_mode = CMD::FireMode::MANUAL;
-      output_data.launcher.isfire = true;
-    }
-    else if (wheel_state_ == WheelState::AUTO_AI)
-    {
-      output_data.launcher.fire_mode = CMD::FireMode::AI;
-      output_data.launcher.isfire = false;
-    }
-    else if (curr_rc.press_l == 1)
-    {
-      output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
-      output_data.launcher.isfire = true;
-    }
-    else
-    {
-      output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
-      output_data.launcher.isfire = false;
-    }
 
     output_data.chassis_online = true;
     output_data.gimbal_online = true;
@@ -519,10 +540,9 @@ class DR16
   /// 小拨轮三段施密特触发状态（75% 行程进入，约 5% 回滞退出）
   enum class WheelState : uint8_t
   {
-    /// 居中停火态（仅鼠标左键保留原模式逻辑） / Centered stop-fire (LMB fallback)
-    CENTER = 0,
-    MANUAL = 1,   ///< MIN(364侧) 手动发射态 / MIN-side forced manual fire
-    AUTO_AI = 2,  ///< MAX(1684侧) 听从上位机开火态 / MAX-side host AI fire
+    CENTER = 0,  ///< 居中区 / Centered
+    MIN = 1,     ///< MIN(364 侧) 区间 / MIN side
+    MAX = 2,     ///< MAX(1684 侧) 区间 / MAX side
   };
 
   static constexpr uint16_t WHEEL_MIN_ENTER = 529U;   ///< 1024 - 0.75 * 660
@@ -534,20 +554,20 @@ class DR16
   {
     switch (wheel_state_)
     {
-      case WheelState::MANUAL:
+      case WheelState::MIN:
         if (res >= WHEEL_MAX_ENTER)
         {
-          wheel_state_ = WheelState::AUTO_AI;
+          wheel_state_ = WheelState::MAX;
         }
         else if (res >= WHEEL_MIN_EXIT)
         {
           wheel_state_ = WheelState::CENTER;
         }
         break;
-      case WheelState::AUTO_AI:
+      case WheelState::MAX:
         if (res <= WHEEL_MIN_ENTER)
         {
-          wheel_state_ = WheelState::MANUAL;
+          wheel_state_ = WheelState::MIN;
         }
         else if (res <= WHEEL_MAX_EXIT)
         {
@@ -558,17 +578,18 @@ class DR16
       default:
         if (res <= WHEEL_MIN_ENTER)
         {
-          wheel_state_ = WheelState::MANUAL;
+          wheel_state_ = WheelState::MIN;
         }
         else if (res >= WHEEL_MAX_ENTER)
         {
-          wheel_state_ = WheelState::AUTO_AI;
+          wheel_state_ = WheelState::MAX;
         }
         break;
     }
   }
 
   CMD* cmd_; /* CMD模块指针 */
+  bool wheel_fire_mode_ = false;
   WheelState wheel_state_ = WheelState::CENTER;
 
   Data last_data_{};     /* 上一帧数据 */
