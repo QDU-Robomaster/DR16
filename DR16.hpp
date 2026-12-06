@@ -413,22 +413,22 @@ class DR16
     UpdateWheelState(curr_rc.res);
     if (wheel_state_ == WheelState::MANUAL)
     {
-      output_data.fire_mode = CMD::FireMode::FORCE_MANUAL;
+      output_data.launcher.fire_mode = CMD::FireMode::MANUAL;
       output_data.launcher.isfire = true;
     }
     else if (wheel_state_ == WheelState::AUTO_AI)
     {
-      output_data.fire_mode = CMD::FireMode::FOLLOW_AI;
+      output_data.launcher.fire_mode = CMD::FireMode::AI;
       output_data.launcher.isfire = false;
     }
     else if (curr_rc.press_l == 1)
     {
-      output_data.fire_mode = CMD::FireMode::FOLLOW_CTRL;
+      output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
       output_data.launcher.isfire = true;
     }
     else
     {
-      output_data.fire_mode = CMD::FireMode::FOLLOW_CTRL;
+      output_data.launcher.fire_mode = CMD::FireMode::DEFAULT;
       output_data.launcher.isfire = false;
     }
 
@@ -457,7 +457,7 @@ class DR16
     cmd_data_.gimbal.pit = 0;
 
     cmd_data_.launcher.isfire = false;
-    cmd_data_.fire_mode = CMD::FireMode::FOLLOW_CTRL;
+    cmd_data_.launcher.fire_mode = CMD::FireMode::DEFAULT;
     wheel_state_ = WheelState::CENTER;
 
     cmd_data_.chassis_online = false;
