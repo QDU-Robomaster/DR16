@@ -56,27 +56,39 @@ class DR16
   enum class Key : uint8_t
   {
     KEY_W = static_cast<uint8_t>(SwitchPos::DR16_SW_POS_NUM),  ///< W 键 W key
-    KEY_S,          ///< S 键 S key
-    KEY_A,          ///< A 键 A key
-    KEY_D,          ///< D 键 D key
-    KEY_SHIFT,      ///< Shift 键 Shift key
-    KEY_CTRL,       ///< Ctrl 键 Ctrl key
-    KEY_Q,          ///< Q 键 Q key
-    KEY_E,          ///< E 键 E key
-    KEY_R,          ///< R 键 R key
-    KEY_F,          ///< F 键 F key
-    KEY_G,          ///< G 键 G key
-    KEY_Z,          ///< Z 键 Z key
-    KEY_X,          ///< X 键 X key
-    KEY_C,          ///< C 键 C key
-    KEY_V,          ///< V 键 V key
-    KEY_B,          ///< B 键 B key
+    KEY_S,                                                     ///< S 键 S key
+    KEY_A,                                                     ///< A 键 A key
+    KEY_D,                                                     ///< D 键 D key
+    KEY_SHIFT,                                                 ///< Shift 键 Shift key
+    KEY_CTRL,                                                  ///< Ctrl 键 Ctrl key
+    KEY_Q,                                                     ///< Q 键 Q key
+    KEY_E,                                                     ///< E 键 E key
+    KEY_R,                                                     ///< R 键 R key
+    KEY_F,                                                     ///< F 键 F key
+    KEY_G,                                                     ///< G 键 G key
+    KEY_Z,                                                     ///< Z 键 Z key
+    KEY_X,                                                     ///< X 键 X key
+    KEY_C,                                                     ///< C 键 C key
+    KEY_V,                                                     ///< V 键 V key
+    KEY_B,                                                     ///< B 键 B key
     KEY_L_PRESS,    ///< 鼠标左键按下 Left mouse button pressed
     KEY_R_PRESS,    ///< 鼠标右键按下 Right mouse button pressed
     KEY_L_RELEASE,  ///< 鼠标左键释放 Left mouse button released
     KEY_R_RELEASE,  ///< 鼠标右键释放 Right mouse button released
     KEY_NUM,        ///< 事件 ID 数量，也是修饰键事件 ID 的偏移单位
                     ///< Number of event IDs, also the offset unit of modifier IDs
+  };
+
+  /**
+   * @brief 小拨轮三段位置事件 ID（编号接在所有按键与组合键之后）。
+   *        Thumbwheel 3-zone event IDs (numbered after all keys and modifier combos).
+   */
+  enum class WheelPos : uint8_t
+  {
+    DR16_WHEEL_MID =
+        static_cast<uint8_t>(Key::KEY_NUM) * 4U,  ///< 拨轮居中 Wheel centered
+    DR16_WHEEL_MIN,  ///< 拨轮打到小值端（364 侧）Wheel pushed to MIN side
+    DR16_WHEEL_MAX,  ///< 拨轮打到大值端（1684 侧）Wheel pushed to MAX side
   };
 
   /**
@@ -166,8 +178,8 @@ class DR16
    */
   struct Param
   {
-    uint32_t task_stack_depth_uart;  ///< 接收线程栈深
-                                     ///< Receive thread stack depth
+    uint32_t task_stack_depth_uart;                ///< 接收线程栈深
+                                                   ///< Receive thread stack depth
     LibXR::Thread::Priority thread_priority_uart;  ///< 接收线程优先级
                                                    ///< Receive thread priority
   };
@@ -209,8 +221,8 @@ class DR16
   /**
    * @brief 接收线程函数：阻塞读取并解析 DBUS 帧（失步时单字节滑动窗口重同步），超过
    *        100 ms 无有效帧时判定为离线。
-   *        Receive thread function that reads and parses DBUS frames (sliding by 1 byte on
-   *        parse mismatch) and treats DR16 as offline when no valid frame arrives for more
+   *        Receive thread function that reads and parses DBUS frames (sliding by 1 byte
+   * on parse mismatch) and treats DR16 as offline when no valid frame arrives for more
    *        than 100 ms.
    *
    * @param dr16 DR16 实例指针。
@@ -258,9 +270,9 @@ class DR16
    * @param output_data 输出的 CMD 控制数据。
    *                    Output CMD control data.
    * @return `OK` 表示解析成功；`PTR_NULL` 表示 `raw_data` 为空；`CHECK_ERR` 表示
-   *         摇杆通道超出 364 至 1684 或拨杆值为 0。
-   *         `OK` on success; `PTR_NULL` when `raw_data` is null; `CHECK_ERR` when a stick
-   *         channel is outside 364 to 1684 or a switch value is 0.
+   *         摇杆或拨轮通道超出 364 至 1684 或拨杆值为 0。
+   *         `OK` on success; `PTR_NULL` when `raw_data` is null; `CHECK_ERR` when a
+   *         stick/wheel channel is outside 364 to 1684 or a switch value is 0.
    */
   LibXR::ErrorCode ParseRC(const uint8_t* raw_data, CMD::Data& output_data)
   {
@@ -297,7 +309,8 @@ class DR16
     if (curr_rc.ch_l_x < DR16_CH_VALUE_MIN || curr_rc.ch_l_x > DR16_CH_VALUE_MAX ||
         curr_rc.ch_l_y < DR16_CH_VALUE_MIN || curr_rc.ch_l_y > DR16_CH_VALUE_MAX ||
         curr_rc.ch_r_x < DR16_CH_VALUE_MIN || curr_rc.ch_r_x > DR16_CH_VALUE_MAX ||
-        curr_rc.ch_r_y < DR16_CH_VALUE_MIN || curr_rc.ch_r_y > DR16_CH_VALUE_MAX)
+        curr_rc.ch_r_y < DR16_CH_VALUE_MIN || curr_rc.ch_r_y > DR16_CH_VALUE_MAX ||
+        curr_rc.res < DR16_CH_VALUE_MIN || curr_rc.res > DR16_CH_VALUE_MAX)
     {
       return LibXR::ErrorCode::CHECK_ERR;
     }
@@ -361,6 +374,13 @@ class DR16
       this->dr16_event_.Active(static_cast<uint32_t>(Key::KEY_R_RELEASE));
     }
 
+    const WheelPos prev_wheel = wheel_pos_;
+    UpdateWheelPos(curr_rc.res);
+    if (wheel_pos_ != prev_wheel)
+    {
+      this->dr16_event_.Active(static_cast<uint32_t>(wheel_pos_));
+    }
+
     output_data.chassis.x =
         2 * (static_cast<float>(curr_rc.ch_l_x) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
     output_data.chassis.y =
@@ -395,22 +415,21 @@ class DR16
     output_data.gimbal.pit += -static_cast<float>(curr_rc.y) * MOUSE_SCALER;
     output_data.gimbal.yaw += -static_cast<float>(curr_rc.x) * MOUSE_SCALER;
 
-    if (curr_rc.key & RawValue(Key::KEY_SHIFT) or curr_rc.res == DR16_CH_VALUE_MAX)
+    if (curr_rc.key & RawValue(Key::KEY_SHIFT))
     {
       output_data.chassis.self_define = CMD::ChasStat::BOOST;
     }
 
-    if (curr_rc.key & RawValue(Key::KEY_C) or curr_rc.res == DR16_CH_VALUE_MIN)
+    if (curr_rc.key & RawValue(Key::KEY_C))
     {
       output_data.chassis.self_define = CMD::ChasStat::STRETCH;
     }
 
+    output_data.launcher.isfire = (curr_rc.press_l == 1);
+
     output_data.chassis.x = std::clamp(output_data.chassis.x, -1.0f, 1.0f);
     output_data.chassis.y = std::clamp(output_data.chassis.y, -1.0f, 1.0f);
     output_data.chassis.z = std::clamp(output_data.chassis.z, -1.0f, 1.0f);
-
-    output_data.launcher.isfire =
-        (curr_rc.res == DR16_CH_VALUE_MIN) or (curr_rc.press_l == 1);
 
     output_data.chassis_online = true;
     output_data.gimbal_online = true;
@@ -442,6 +461,12 @@ class DR16
     cmd_data_.gimbal_online = false;
 
     cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_DR16, cmd_data_);
+
+    if (wheel_pos_ != WheelPos::DR16_WHEEL_MID)
+    {
+      wheel_pos_ = WheelPos::DR16_WHEEL_MID;
+      this->dr16_event_.Active(static_cast<uint32_t>(WheelPos::DR16_WHEEL_MID));
+    }
   }
 
 #ifdef LIBXR_DEBUG_BUILD
@@ -494,7 +519,52 @@ class DR16
 #endif
 
  private:
+  /// 小拨轮三段施密特触发更新（75% 行程进入，约 5% 回滞退出）
+  static constexpr uint16_t WHEEL_MIN_ENTER = 529U;   ///< 1024 - 0.75 * 660
+  static constexpr uint16_t WHEEL_MIN_EXIT = 562U;    ///< +33 (5%) hysteresis
+  static constexpr uint16_t WHEEL_MAX_ENTER = 1519U;  ///< 1024 + 0.75 * 660
+  static constexpr uint16_t WHEEL_MAX_EXIT = 1486U;   ///< -33 (5%) hysteresis
+
+  void UpdateWheelPos(uint16_t res)
+  {
+    switch (wheel_pos_)
+    {
+      case WheelPos::DR16_WHEEL_MIN:
+        if (res >= WHEEL_MAX_ENTER)
+        {
+          wheel_pos_ = WheelPos::DR16_WHEEL_MAX;
+        }
+        else if (res >= WHEEL_MIN_EXIT)
+        {
+          wheel_pos_ = WheelPos::DR16_WHEEL_MID;
+        }
+        break;
+      case WheelPos::DR16_WHEEL_MAX:
+        if (res <= WHEEL_MIN_ENTER)
+        {
+          wheel_pos_ = WheelPos::DR16_WHEEL_MIN;
+        }
+        else if (res <= WHEEL_MAX_EXIT)
+        {
+          wheel_pos_ = WheelPos::DR16_WHEEL_MID;
+        }
+        break;
+      case WheelPos::DR16_WHEEL_MID:
+      default:
+        if (res <= WHEEL_MIN_ENTER)
+        {
+          wheel_pos_ = WheelPos::DR16_WHEEL_MIN;
+        }
+        else if (res >= WHEEL_MAX_ENTER)
+        {
+          wheel_pos_ = WheelPos::DR16_WHEEL_MAX;
+        }
+        break;
+    }
+  }
+
   CMD* cmd_; /* CMD模块指针 */
+  WheelPos wheel_pos_ = WheelPos::DR16_WHEEL_MID;
 
   Data last_data_{};     /* 上一帧数据 */
   CMD::Data cmd_data_{}; /* 命令数据 */
