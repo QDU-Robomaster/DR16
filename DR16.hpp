@@ -270,9 +270,9 @@ class DR16
    * @param output_data 输出的 CMD 控制数据。
    *                    Output CMD control data.
    * @return `OK` 表示解析成功；`PTR_NULL` 表示 `raw_data` 为空；`CHECK_ERR` 表示
-   *         摇杆或拨轮通道超出 364 至 1684 或拨杆值为 0。
+   *         摇杆通道超出 364 至 1684 或拨杆值为 0。
    *         `OK` on success; `PTR_NULL` when `raw_data` is null; `CHECK_ERR` when a
-   *         stick/wheel channel is outside 364 to 1684 or a switch value is 0.
+   *         stick channel is outside 364 to 1684 or a switch value is 0.
    */
   LibXR::ErrorCode ParseRC(const uint8_t* raw_data, CMD::Data& output_data)
   {
@@ -309,8 +309,7 @@ class DR16
     if (curr_rc.ch_l_x < DR16_CH_VALUE_MIN || curr_rc.ch_l_x > DR16_CH_VALUE_MAX ||
         curr_rc.ch_l_y < DR16_CH_VALUE_MIN || curr_rc.ch_l_y > DR16_CH_VALUE_MAX ||
         curr_rc.ch_r_x < DR16_CH_VALUE_MIN || curr_rc.ch_r_x > DR16_CH_VALUE_MAX ||
-        curr_rc.ch_r_y < DR16_CH_VALUE_MIN || curr_rc.ch_r_y > DR16_CH_VALUE_MAX ||
-        curr_rc.res < DR16_CH_VALUE_MIN || curr_rc.res > DR16_CH_VALUE_MAX)
+        curr_rc.ch_r_y < DR16_CH_VALUE_MIN || curr_rc.ch_r_y > DR16_CH_VALUE_MAX)
     {
       return LibXR::ErrorCode::CHECK_ERR;
     }
@@ -375,7 +374,10 @@ class DR16
     }
 
     const WheelPos prev_wheel = wheel_pos_;
-    UpdateWheelPos(curr_rc.res);
+    if (curr_rc.res >= 100U && curr_rc.res <= 1948U)
+    {
+      UpdateWheelPos(curr_rc.res);
+    }
     if (wheel_pos_ != prev_wheel)
     {
       this->dr16_event_.Active(static_cast<uint32_t>(wheel_pos_));
