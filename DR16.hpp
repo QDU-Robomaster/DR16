@@ -7,7 +7,7 @@
 module_description: DR16 遥控接收机解析模块：从 UART 接收 DBUS 数据并转换为 CMD 控制数据 / Module that parses DR16 receiver DBUS data from a UART and passes it to CMD as control data
 depends:
 - id: QDU-Robomaster/CMD
-  ref: test_arm
+  ref: same-or-dev
 === END MANIFEST === */
 // clang-format on
 
