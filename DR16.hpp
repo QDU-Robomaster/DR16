@@ -395,6 +395,14 @@ class DR16
     output_data.gimbal.pit =
         -2 * (static_cast<float>(curr_rc.ch_r_y) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
 
+    output_data.arm.x =
+        2 * (static_cast<float>(curr_rc.ch_l_x) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
+    output_data.arm.y =
+        2 * (static_cast<float>(curr_rc.ch_l_y) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
+    output_data.arm.z =
+        2 * (static_cast<float>(curr_rc.ch_r_y) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
+    output_data.arm.tool =
+        2 * (static_cast<float>(curr_rc.res) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
     if (curr_rc.key & RawValue(Key::KEY_A))
     {
       output_data.chassis.x -= 1.0f;
@@ -432,9 +440,14 @@ class DR16
     output_data.chassis.x = std::clamp(output_data.chassis.x, -1.0f, 1.0f);
     output_data.chassis.y = std::clamp(output_data.chassis.y, -1.0f, 1.0f);
     output_data.chassis.z = std::clamp(output_data.chassis.z, -1.0f, 1.0f);
+    output_data.arm.x = std::clamp(output_data.arm.x, -1.0f, 1.0f);
+    output_data.arm.y = std::clamp(output_data.arm.y, -1.0f, 1.0f);
+    output_data.arm.z = std::clamp(output_data.arm.z, -1.0f, 1.0f);
+    output_data.arm.tool = std::clamp(output_data.arm.tool, -1.0f, 1.0f);
 
     output_data.chassis_online = true;
     output_data.gimbal_online = true;
+    output_data.arm_online = true;
     output_data.ctrl_source = CMD::ControlSource::CTRL_SOURCE_RC;
 
     this->last_data_ = curr_rc;
@@ -457,10 +470,16 @@ class DR16
     cmd_data_.gimbal.yaw = 0;
     cmd_data_.gimbal.pit = 0;
 
+    cmd_data_.arm.x = 0;
+    cmd_data_.arm.y = 0;
+    cmd_data_.arm.z = 0;
+    cmd_data_.arm.tool = 0;
+
     cmd_data_.launcher.isfire = false;
 
     cmd_data_.chassis_online = false;
     cmd_data_.gimbal_online = false;
+    cmd_data_.arm_online = false;
 
     cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_DR16, cmd_data_);
 
