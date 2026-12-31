@@ -139,16 +139,19 @@ class DR16
    *
    * @param key 键盘按键。
    *            Keyboard key.
-   * @return 按键位掩码；`key` 不小于 `Key::KEY_NUM` 时为 0。
-   *         Key bit mask; 0 when `key` is not less than `Key::KEY_NUM`.
+   * @return 按键位掩码；`key` 位于 `Key::KEY_W` 至 `Key::KEY_B` 之外时为 0。
+   *         Key bit mask; 0 when `key` is outside `Key::KEY_W` to `Key::KEY_B`.
    */
   constexpr uint32_t RawValue(Key key)
   {
-    if (key >= Key::KEY_NUM)
+    const auto key_u = static_cast<uint8_t>(key);
+    const auto key_w_u = static_cast<uint8_t>(Key::KEY_W);
+    const auto key_b_u = static_cast<uint8_t>(Key::KEY_B);
+    if (key_u < key_w_u || key_u > key_b_u)
     {
       return 0;
     }
-    return 1 << (static_cast<uint8_t>(key) - static_cast<uint8_t>(Key::KEY_W));
+    return 1U << (key_u - key_w_u);
   }
 
   /**
@@ -332,22 +335,25 @@ class DR16
                                curr_rc.sw_r - 1);
     }
 
-    uint32_t modifier_offset = 0;
-
-    if (curr_rc.key & RawValue(Key::KEY_SHIFT))
-    {
-      modifier_offset += static_cast<uint32_t>(Key::KEY_NUM);
-    }
-    if (curr_rc.key & RawValue(Key::KEY_CTRL))
-    {
-      modifier_offset += 2 * static_cast<uint32_t>(Key::KEY_NUM);
-    }
+    const bool shift_held = (curr_rc.key & RawValue(Key::KEY_SHIFT)) != 0;
+    const bool ctrl_held = (curr_rc.key & RawValue(Key::KEY_CTRL)) != 0;
 
     for (int i = 0; i < 16; i++)
     {
-      if ((curr_rc.key & (1 << i)) && !(this->last_data_.key & (1 << i)))
+      const uint32_t key_mask = 1U << i;
+      if ((curr_rc.key & key_mask) && !(this->last_data_.key & key_mask))
       {
-        this->dr16_event_.Active(static_cast<uint32_t>(Key::KEY_W) + i + modifier_offset);
+        const auto key = static_cast<Key>(static_cast<uint8_t>(Key::KEY_W) + i);
+        uint32_t modifier_offset = 0;
+        if (shift_held && key != Key::KEY_SHIFT)
+        {
+          modifier_offset += static_cast<uint32_t>(Key::KEY_NUM);
+        }
+        if (ctrl_held && key != Key::KEY_CTRL)
+        {
+          modifier_offset += 2 * static_cast<uint32_t>(Key::KEY_NUM);
+        }
+        this->dr16_event_.Active(static_cast<uint32_t>(key) + modifier_offset);
       }
     }
 
@@ -373,8 +379,10 @@ class DR16
       this->dr16_event_.Active(static_cast<uint32_t>(Key::KEY_R_RELEASE));
     }
 
+    const bool wheel_valid =
+        (curr_rc.res >= WHEEL_VALID_MIN && curr_rc.res <= WHEEL_VALID_MAX);
     const WheelPos prev_wheel = wheel_pos_;
-    if (curr_rc.res >= 100U && curr_rc.res <= 1948U)
+    if (wheel_valid)
     {
       UpdateWheelPos(curr_rc.res);
     }
@@ -402,7 +410,9 @@ class DR16
     output_data.arm.z =
         2 * (static_cast<float>(curr_rc.ch_r_y) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
     output_data.arm.tool =
-        2 * (static_cast<float>(curr_rc.res) - DR16_CH_VALUE_MID) * INV_FULL_RANGE;
+        wheel_valid
+            ? 2 * (static_cast<float>(curr_rc.res) - DR16_CH_VALUE_MID) * INV_FULL_RANGE
+            : 0.0f;
     if (curr_rc.key & RawValue(Key::KEY_A))
     {
       output_data.chassis.x -= 1.0f;
@@ -483,6 +493,17 @@ class DR16
 
     cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_DR16, cmd_data_);
 
+    if (this->last_data_.press_l)
+    {
+      this->last_data_.press_l = 0;
+      this->dr16_event_.Active(static_cast<uint32_t>(Key::KEY_L_RELEASE));
+    }
+    if (this->last_data_.press_r)
+    {
+      this->last_data_.press_r = 0;
+      this->dr16_event_.Active(static_cast<uint32_t>(Key::KEY_R_RELEASE));
+    }
+
     if (wheel_pos_ != WheelPos::DR16_WHEEL_MID)
     {
       wheel_pos_ = WheelPos::DR16_WHEEL_MID;
@@ -540,7 +561,9 @@ class DR16
 #endif
 
  private:
-  /// 小拨轮三段施密特触发更新（75% 行程进入，约 5% 回滞退出）
+  /// 小拨轮有效原始值窗口与三段施密特触发阈值（75% 行程进入，约 5% 回滞退出）
+  static constexpr uint16_t WHEEL_VALID_MIN = 100U;
+  static constexpr uint16_t WHEEL_VALID_MAX = 1948U;
   static constexpr uint16_t WHEEL_MIN_ENTER = 529U;   ///< 1024 - 0.75 * 660
   static constexpr uint16_t WHEEL_MIN_EXIT = 562U;    ///< +33 (5%) hysteresis
   static constexpr uint16_t WHEEL_MAX_ENTER = 1519U;  ///< 1024 + 0.75 * 660
