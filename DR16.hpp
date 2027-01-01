@@ -12,10 +12,13 @@ depends:
 // clang-format on
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 
 #include "CMD.hpp"
+#include "libxr_mem.hpp"
+#include "make_sync.hpp"
 #include "thread.hpp"
 #include "timebase.hpp"
 #include "uart.hpp"
@@ -200,7 +203,9 @@ class DR16
   DR16(LibXR::UART& uart, CMD& cmd,
        const Param& param = {.task_stack_depth_uart = 2048,
                              .thread_priority_uart = LibXR::Thread::Priority::HIGH})
-      : cmd_(&cmd), uart_(std::addressof(uart)), sem_(0), op_(sem_, 20)
+      : cmd_(&cmd),
+        uart_(std::addressof(uart)),
+        sync_read_(LibXR::MakeSync(uart_->Read, std::chrono::milliseconds{20}))
   {
     uart_->SetConfig({100000, LibXR::UART::Parity::EVEN, 8, 1});
     /* 创建UART线程 */
@@ -237,7 +242,7 @@ class DR16
     auto next_read = LibXR::RawData{rx_buffer, RX_BUFFER_SIZE};
     while (1)
     {
-      if (dr16->uart_->Read(next_read, dr16->op_) == LibXR::ErrorCode::OK)
+      if (dr16->sync_read_(next_read) == LibXR::ErrorCode::OK)
       {
         if (dr16->ParseRC(rx_buffer, rc_data) == LibXR::ErrorCode::OK)
         {
@@ -594,9 +599,8 @@ class DR16
 #endif
   LibXR::UART* uart_;                       /* UART接口指针 */
   LibXR::Event dr16_event_;                 /* 事件处理器 */
-  LibXR::Thread thread_uart_;               /* UART线程 */
-  LibXR::Semaphore sem_;                    /* 读操作信号量 */
-  LibXR::ReadOperation op_;                 /* 读操作（阻塞型） */
+  LibXR::Thread thread_uart_;                      /* UART线程 */
+  LibXR::SyncTimed<&LibXR::UART::Read> sync_read_; /* 同步读（20ms 超时） */
   LibXR::MillisecondTimestamp last_time_{}; /* 上次接收时间 */
 
   void CheckoutOffline()
